@@ -274,6 +274,18 @@ async def test_history_copy_through_the_api(client, studio, tmp_path):
     await studio._copy_task
 
 
+async def test_history_copy_is_disabled_for_external_database(client, studio, monkeypatch):
+    studio.server = FakeServer("postgresql")
+    studio.server.external_url = "postgresql://user:password@db.example/homeassistant"
+    await studio.server.start()
+    monkeypatch.setattr("studio.service.addon_options", lambda: {"allow_external_history_copy": False})
+
+    status, body = await cmd(client, type="recorder_studio/history_status")
+    assert status == 200 and body["result"]["allowed"] is False and body["result"]["external"] is True
+    status, body = await cmd(client, type="recorder_studio/history_copy_start", source="old.db", confirm=True)
+    assert status == 400 and "disabled" in body["message"]
+
+
 async def test_integration_ready_when_home_assistant_runs_the_current_version(studio, tmp_path):
     info = await studio.ensure_integration()
     assert info["state"] == "ready" and info["loaded"] == info["version"]

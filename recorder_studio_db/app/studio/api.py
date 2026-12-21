@@ -302,6 +302,7 @@ async def db_status(s: Studio, msg: dict) -> dict:
         "engine": engine,
         "sqlite_file": s.sqlite_file,
         "backend": s.backend,
+        "external": bool(s.server and getattr(s.server, "external_url", None)),
         "engines": list(ENGINES),
         "target_url": engines.mask_url(target) if target else None,
         "current_url": engines.mask_url(current) if current else None,
@@ -365,9 +366,12 @@ async def integration_ensure(s: Studio, msg: dict) -> dict:
 
 async def history_status(s: Studio, msg: dict) -> dict:
     running = bool(s.server and s.server.running)
+    external = bool(s.server and getattr(s.server, "external_url", None))
     return {
         **s.copy_progress.as_dict(),
         "available": running,
+        "allowed": not external or bool(addon_options().get("allow_external_history_copy", False)),
+        "external": external,
         "engine": s.server.engine if s.server else None,
         "sources": s.sqlite_sources(),
         "default_source": s.sqlite_file,

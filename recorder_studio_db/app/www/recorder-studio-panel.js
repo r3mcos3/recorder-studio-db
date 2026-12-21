@@ -833,6 +833,14 @@ class RecorderStudioPanel extends LitElement {
     const h = this._hist;
     if (!h || x.engine === "sqlite") return nothing;
     const names = { postgresql: "PostgreSQL", mariadb: "MariaDB" };
+    if (h.allowed === false) {
+      return html`
+        <div class="card">
+          <h3>Copy history <span class="muted">disabled for external databases</span></h3>
+          <p class="muted">History copying is disabled because this database already exists outside the add-on. Copying SQLite history could duplicate existing history and long-term statistics.</p>
+          <p class="muted">Only enable <code>allow_external_history_copy</code> in the add-on options when you have confirmed that the target database is empty.</p>
+        </div>`;
+    }
     const pct = h.total ? Math.min(100, Math.round((h.done / h.total) * 100)) : 0;
     const was = h.done_before.find((c) => c.source === this._histSource && c.engine === x.engine);
     const ready = x.state === "running" && h.sources.length;
@@ -866,7 +874,9 @@ class RecorderStudioPanel extends LitElement {
       title: `Switch to ${names[engine]}`,
       body: engine === "sqlite"
         ? `The ${names[x.engine]} server is stopped and Home Assistant keeps using SQLite (${this._dbFile}). The server's data is kept.`
-        : `The ${names[engine]} server is started inside this add-on${x.engine !== "sqlite" ? ` and the ${names[x.engine]} server is stopped (its data is kept)` : ""}. Home Assistant keeps recording where it does now until you press "Use this database for the recorder".`,
+        : x.external
+          ? `The add-on will connect to the existing ${names[engine]} database configured in its options. It will not create, alter, or delete that database.`
+          : `The ${names[engine]} server is started inside this add-on${x.engine !== "sqlite" ? ` and the ${names[x.engine]} server is stopped (its data is kept)` : ""}. Home Assistant keeps recording where it does now until you press "Use this database for the recorder".`,
       confirmLabel: "Switch",
       danger: false,
       onConfirm: async () => {
@@ -883,7 +893,7 @@ class RecorderStudioPanel extends LitElement {
     this._confirm({
       title: on ? "Use this database for the recorder" : "Back to the default SQLite database",
       body: on
-        ? `The recorder will write to ${x.target_url || "the SQLite file " + x.sqlite_file} after the next Home Assistant restart.${server ? " It starts with an EMPTY history: afterwards use “Copy history” to bring the old history over." : ""}`
+        ? `The recorder will write to ${x.target_url || "the SQLite file " + x.sqlite_file} after the next Home Assistant restart.${server ? (x.external ? " The existing database is used as-is; the add-on will not clear or initialize it. Use “Copy history” only if you want to import history from the SQLite file." : " It starts with an EMPTY history: afterwards use “Copy history” to bring the old history over.") : ""}`
         : "The db_url is removed from recorder_studio.yaml, so Home Assistant uses its default SQLite file again after the next restart.",
       confirmLabel: on ? "Use it" : "Switch back",
       danger: false,
@@ -908,6 +918,7 @@ class RecorderStudioPanel extends LitElement {
             ${x.version ? html` · version <b>${x.version}</b>` : nothing}
             ${x.size_bytes != null ? html` · size <b>${fmtBytes(x.size_bytes)}</b>` : nothing}</p>
           ${x.error ? html`<div class="banner warn">${icon("warn")}<span>${x.error}</span></div>` : nothing}
+          ${x.external ? html`<p class="muted">This is an existing database. The add-on only connects to it; it never initializes, alters credentials, or deletes it.</p>` : nothing}
           <p class="muted">Connection used by Home Assistant: <code>${x.target_url}</code></p>`
         : html`<p>Home Assistant keeps writing to the SQLite file <code>${x.sqlite_file}</code>; this add-on only reads it.</p>`}
         <div class="row" style="align-items:center;flex-wrap:wrap;gap:8px">

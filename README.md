@@ -4,7 +4,7 @@
 
 > **⚠️ Use at your own risk.** This add-on replaces the database your Home Assistant history lives in, and it is new software. The author is not responsible for lost or damaged data, history, statistics or anything else. **Make a full backup first**, keep your old SQLite file until you are sure everything works, and do not rely on it for anything you cannot afford to lose.
 
-A Home Assistant **add-on** that runs the recorder database for you (SQLite, MariaDB or PostgreSQL, chosen in the panel) and has
+A Home Assistant **add-on** that manages the recorder database (SQLite, MariaDB or PostgreSQL, chosen in the panel, with optional connection to an existing server) and has
 [Recorder Studio](https://github.com/r3mcos3/recorder-studio) built in: see what fills the database, choose what is recorded,
 purge and repack safely, and watch the database with sensors.
 
@@ -12,7 +12,7 @@ purge and repack safely, and watch the database with sensors.
 
 ## What it does
 
-- **Runs the database.** MariaDB or PostgreSQL inside the add-on, or Home Assistant's own SQLite file. Switch from the panel.
+- **Runs or connects to the database.** MariaDB or PostgreSQL inside the add-on, an existing PostgreSQL/MariaDB server, or Home Assistant's own SQLite file. Switch from the panel.
 - **Brings your history along.** *Copy history* copies states, events and statistics of an existing SQLite file into the new
   server. The SQLite file is only read, so it stays as your backup; Home Assistant can keep recording meanwhile.
 - **No restart for most changes.** Excluded entities, retention, auto purge and auto repack are applied to the running recorder.
