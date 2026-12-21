@@ -14,7 +14,7 @@ from pathlib import Path
 import secrets
 import shutil
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from .const import DATA_DIR
 from .core import db_stats_sql
@@ -71,14 +71,21 @@ def mask_url(url: str) -> str:
 
 
 class DatabaseServer:
-    """Starts, monitors and stops one database server process inside the add-on container."""
+    """Connects to a managed local server or an existing external database."""
 
-    def __init__(self, engine: str, creds: dict[str, str] | None = None) -> None:
+    def __init__(self, engine: str, creds: dict[str, str] | None = None, external_url: str | None = None) -> None:
         if engine not in ("postgresql", "mariadb"):
             raise ValueError(f"no server for engine {engine}")
         self.engine = engine
         self.dialect = engine
-        self.creds = creds or load_credentials()
+        self.external_url = external_url.strip() if external_url else None
+        if self.external_url:
+            scheme = urlsplit(self.external_url).scheme.lower()
+            expected = {"postgresql": {"postgresql", "postgres"}, "mariadb": {"mysql", "mariadb"}}[engine]
+            if scheme not in expected:
+                raise ValueError(f"external_db_url must use a {engine} URL")
+        self.managed = not self.external_url
+        self.creds = (creds or load_credentials()) if self.managed else self._url_credentials()
         self.state = "stopped"  # stopped | starting | running | failed
         self.error: str | None = None
         self._proc: asyncio.subprocess.Process | None = None
@@ -93,11 +100,26 @@ class DatabaseServer:
 
     @property
     def port(self) -> int:
+        if self.external_url:
+            return urlsplit(self.external_url).port or (5432 if self.engine == "postgresql" else 3306)
         return 5432 if self.engine == "postgresql" else 3306
 
     @property
     def label(self) -> str:
+        if self.external_url:
+            parsed = urlsplit(self.external_url)
+            return f"{self.engine}:{parsed.path.lstrip('/') or DB_NAME}"
         return f"{self.engine}:{DB_NAME}"
+
+    def _url_credentials(self) -> dict[str, str]:
+        if not self.external_url:
+            return load_credentials()
+        parsed = urlsplit(self.external_url)
+        return {
+            "user": unquote(parsed.username or ""),
+            "password": unquote(parsed.password or ""),
+            "database": parsed.path.lstrip("/") or DB_NAME,
+        }
 
     # ---- helpers ------------------------------------------------------
     async def _run(self, *cmd: str, check: bool = True) -> str:
@@ -109,15 +131,31 @@ class DatabaseServer:
         return text
 
     def connect(self, write: bool = False):
-        """DB-API connection to the local server: read-only for statistics and status, writable for the history copy."""
+        """Open a DB-API connection; external databases are never initialized or modified here."""
         if self.engine == "postgresql":
             import psycopg2
 
-            conn = psycopg2.connect(host="127.0.0.1", port=5432, dbname=DB_NAME, user=self.creds["user"], password=self.creds["password"], connect_timeout=10)
+            if self.external_url:
+                conn = psycopg2.connect(self.external_url, connect_timeout=10)
+            else:
+                conn = psycopg2.connect(host="127.0.0.1", port=5432, dbname=DB_NAME, user=self.creds["user"], password=self.creds["password"], connect_timeout=10)
             conn.set_session(readonly=not write, autocommit=not write)
             return conn
         import pymysql
 
+        if self.external_url:
+            parsed = urlsplit(self.external_url)
+            query = parse_qs(parsed.query)
+            return pymysql.connect(
+                host=parsed.hostname,
+                port=parsed.port or 3306,
+                database=parsed.path.lstrip("/") or DB_NAME,
+                user=unquote(parsed.username or ""),
+                password=unquote(parsed.password or ""),
+                charset=query.get("charset", ["utf8mb4"])[0],
+                connect_timeout=10,
+                autocommit=not write,
+            )
         return pymysql.connect(host="127.0.0.1", port=3306, database=DB_NAME, user=self.creds["user"], password=self.creds["password"], connect_timeout=10, autocommit=not write)
 
     # ---- lifecycle ----------------------------------------------------
@@ -147,6 +185,9 @@ class DatabaseServer:
         self._proc = None
 
     async def _supervise(self) -> None:
+        if self.external_url:
+            await self._supervise_external()
+            return
         delay = 5
         while not self._stopping:
             try:
@@ -171,6 +212,30 @@ class DatabaseServer:
             _LOGGER.error("%s: %s (restarting in %ss)", self.engine, self.error, delay)
             await asyncio.sleep(delay)
             delay = min(delay * 2, 120)
+
+    async def _supervise_external(self) -> None:
+        delay = 5
+        while not self._stopping:
+            try:
+                self.state, self.error = "starting", None
+                await asyncio.to_thread(lambda: self.connect().close())
+                self.state = "running"
+                delay = 5
+                _LOGGER.info("using external %s database %s", self.engine, self.label)
+                if self.on_ready:
+                    self._ready_task = asyncio.create_task(self._notify_ready())
+                while not self._stopping:
+                    await asyncio.sleep(30)
+                    await asyncio.to_thread(lambda: self.connect().close())
+                return
+            except asyncio.CancelledError:
+                raise
+            except Exception as err:  # noqa: BLE001
+                self.error = str(err)
+                self.state = "failed"
+                _LOGGER.error("external %s database unavailable: %s (retrying in %ss)", self.engine, err, delay)
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 120)
 
     async def _notify_ready(self) -> None:
         try:

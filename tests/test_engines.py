@@ -26,3 +26,20 @@ def test_credentials_file_corrupt_is_replaced(tmp_path):
     path.write_text("not json")
     assert engines.load_credentials(path)["password"]
     assert json.loads(path.read_text())["password"]
+
+
+def test_external_database_configuration_is_not_local():
+    server = engines.DatabaseServer("postgresql", external_url="postgresql://u:p%40ss@example.test:5439/history")
+    assert not server.managed
+    assert server.port == 5439
+    assert server.label == "postgresql:history"
+    assert server.creds == {"user": "u", "password": "p@ss", "database": "history"}
+
+
+def test_external_database_url_must_match_engine():
+    try:
+        engines.DatabaseServer("mariadb", external_url="postgresql://u:p@host/db")
+    except ValueError as err:
+        assert "mariadb URL" in str(err)
+    else:
+        raise AssertionError("mismatched external database URL was accepted")

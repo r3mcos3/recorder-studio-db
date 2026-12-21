@@ -11,6 +11,8 @@ plus an optional database server run by this add-on.
 | --- | --- |
 | `engine` | Starting value; you can change it later in the panel (Database tab). `sqlite` (Home Assistant's own file, read by the add-on), `postgresql` or `mariadb` (run by this add-on, experimental). |
 | `sqlite_file` | SQLite file in your Home Assistant config folder. Keep the default `home-assistant_v2.db`, or use a separate file such as `recorder_studio.db`. |
+| `external_db_url` | Optional existing PostgreSQL or MariaDB connection URL. Set `engine` to the matching engine. When set, the add-on connects to that database instead of starting one; it never initializes, changes, or deletes it. Use `postgresql://user:password@host:5432/database` or `mysql://user:password@host:3306/database`. |
+| `allow_external_history_copy` | Defaults to `false`. Set to `true` only when an external target database is confirmed empty; this enables copying SQLite history and can otherwise duplicate history and long-term statistics. |
 | `log_level` | Add-on log verbosity. |
 
 ## Using PostgreSQL or MariaDB
@@ -24,7 +26,13 @@ Without step 4 Home Assistant starts with an **empty** history in the new databa
 so it stays as your backup, and Home Assistant may keep recording meanwhile. A large database (millions of rows) takes
 several minutes; the panel shows the progress. To go back, use *Back to default SQLite* and restart Home Assistant.
 
-The database lives in the add-on's data folder. Add-on backups stop the add-on first, so the copy is consistent.
+An add-on-managed database lives in the add-on's data folder. Add-on backups stop the add-on first, so managed copies are consistent.
+
+## Using an existing database
+
+Set `external_db_url` in the add-on configuration, select the matching `engine`, and restart the add-on. The add-on probes the connection and uses
+the existing database for statistics and recorder management. History copying is disabled by default for external databases. It does not run database initialization,
+create users, change passwords, drop tables or delete the database. Keep the URL private because it contains the database password.
 
 ## Changes without a restart
 
